@@ -1,0 +1,120 @@
+name: GundamShop CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      group:
+        description: "Nhóm test Selenium"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - smoke
+          - regression
+
+permissions:
+  contents: read
+
+jobs:
+  junit:
+    name: JUnit controller
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run JUnit controller tests
+        run: mvn -B test -Dtest='*ControllerTest'
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-surefire-report
+          path: target/surefire-reports
+          if-no-files-found: ignore
+
+  selenium:
+    name: Selenium UI
+    runs-on: ubuntu-22.04
+    needs: junit
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+        ports:
+          - 1433:1433
+    env:
+      SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+      SPRING_DATASOURCE_URL: "jdbc:sqlserver://localhost:1433;databaseName=project_gundam;encrypt=true;trustServerCertificate=true;"
+      SPRING_DATASOURCE_USERNAME: "sa"
+      SPRING_DATASOURCE_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+      TEST_GROUP: ${{ github.event_name == 'pull_request' && 'smoke' || inputs.group || 'all' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Install sqlcmd
+        run: |
+          curl -sSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/22.04/prod jammy main" | sudo tee /etc/apt/sources.list.d/mssql-release.list
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y mssql-tools18 unixodbc-dev
+          echo "/opt/mssql-tools18/bin" >> $GITHUB_PATH
+
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 30); do
+            sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -Q "SELECT 1" && break
+            sleep 5
+          done
+
+      - name: Init database
+        run: sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -i DB/project_gundam.sql
+
+      - name: Start application
+        run: |
+          nohup mvn -B spring-boot:run > app.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:8080/ > /dev/null && break
+            sleep 2
+          done
+          curl -fsS http://localhost:8080/ > /dev/null
+
+      - name: Run Selenium
+        working-directory: selenium-tests
+        run: |
+          if [ "$TEST_GROUP" = "all" ]; then
+            mvn -B test -Ddb.password="$SA_PASSWORD"
+          else
+            mvn -B test -Dgroups="$TEST_GROUP" -Ddb.password="$SA_PASSWORD"
+          fi
+
+      - name: Upload Selenium report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-report
+          path: |
+            selenium-tests/target/surefire-reports
+            selenium-tests/target/extent-report
+            selenium-tests/target/screenshots
+            app.log
+          if-no-files-found: ignore
