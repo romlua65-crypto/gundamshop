@@ -1,6 +1,6 @@
 package com.devhobby.selenium.core;
 
-import com.devhobby.selenium.config.Config;
+import io.github.bonigarcia.wdm.WebDriverManager;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
@@ -9,32 +9,51 @@ import org.openqa.selenium.edge.EdgeOptions;
 import org.openqa.selenium.firefox.FirefoxDriver;
 import org.openqa.selenium.firefox.FirefoxOptions;
 
-/** Tạo WebDriver theo cấu hình. Selenium Manager (có sẵn từ Selenium 4.6) tự tải driver. */
 public final class DriverFactory {
-    private DriverFactory() {}
 
-    public static WebDriver create() {
-        boolean headless = Config.headless();
-        switch (Config.browser()) {
-            case "firefox": {
-                FirefoxOptions o = new FirefoxOptions();
-                if (headless) o.addArguments("-headless");
-                return new FirefoxDriver(o);
-            }
-            case "edge": {
-                EdgeOptions o = new EdgeOptions();
-                if (headless) o.addArguments("--headless=new");
-                o.addArguments("--window-size=1366,900");
-                return new EdgeDriver(o);
-            }
-            case "chrome":
-            default: {
-                ChromeOptions o = new ChromeOptions();
-                if (headless) o.addArguments("--headless=new");
-                // Cần cho môi trường CI (GitHub Actions / Docker)
-                o.addArguments("--no-sandbox", "--disable-dev-shm-usage", "--window-size=1366,900", "--lang=vi");
-                return new ChromeDriver(o);
-            }
+    private DriverFactory() {
+    }
+
+    public static WebDriver create(String browser, boolean headless) {
+        String name = browser == null ? "chrome" : browser.trim().toLowerCase();
+        return switch (name) {
+            case "firefox" -> createFirefox(headless);
+            case "edge" -> createEdge(headless);
+            default -> createChrome(headless);
+        };
+    }
+
+    private static WebDriver createChrome(boolean headless) {
+        WebDriverManager.chromedriver().setup();
+        ChromeOptions options = new ChromeOptions();
+        options.addArguments("--window-size=1440,900");
+        options.addArguments("--disable-gpu");
+        options.addArguments("--no-sandbox");
+        options.addArguments("--disable-dev-shm-usage");
+        options.addArguments("--no-proxy-server");
+        options.addArguments("--proxy-bypass-list=*");
+        if (headless) {
+            options.addArguments("--headless=new");
         }
+        return new ChromeDriver(options);
+    }
+
+    private static WebDriver createFirefox(boolean headless) {
+        WebDriverManager.firefoxdriver().setup();
+        FirefoxOptions options = new FirefoxOptions();
+        if (headless) {
+            options.addArguments("-headless");
+        }
+        return new FirefoxDriver(options);
+    }
+
+    private static WebDriver createEdge(boolean headless) {
+        WebDriverManager.edgedriver().setup();
+        EdgeOptions options = new EdgeOptions();
+        options.addArguments("--window-size=1440,900");
+        if (headless) {
+            options.addArguments("--headless=new");
+        }
+        return new EdgeDriver(options);
     }
 }

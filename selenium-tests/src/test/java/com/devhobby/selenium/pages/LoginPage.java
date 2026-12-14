@@ -1,34 +1,53 @@
 package com.devhobby.selenium.pages;
 
-import com.devhobby.selenium.config.Config;
 import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriver;
 
 public class LoginPage extends BasePage {
-    // [ASSUMED] name/id các ô nhập - chỉnh theo HTML thật
-    private static final By USERNAME = By.cssSelector("input[name='username'], input[name='email'], input[type='email'], #username, #email");
-    private static final By PASSWORD = By.cssSelector("input[type='password']");
-    private static final By SUBMIT   = By.cssSelector("button[type='submit'], input[type='submit']");
-    private static final By ERROR    = By.cssSelector(".alert-danger, .error, .text-danger, [role='alert']");
-    // auth.logout = "Đăng xuất"
-    private static final By LOGOUT   = By.xpath("//a[normalize-space()='Đăng xuất'] | //button[normalize-space()='Đăng xuất']");
 
-    public LoginPage(WebDriver driver) { super(driver); }
+    private static final By USERNAME = By.id("usernameOrEmail");
+    private static final By PASSWORD = By.id("password");
+    private static final By SUBMIT = By.xpath("//button[normalize-space()='Đăng nhập']");
+    private static final By SUCCESS = By.cssSelector(".bg-emerald-50 span");
+    private static final By ERROR = By.cssSelector(".bg-red-50 span");
+    private static final By NAV_LOGIN = By.xpath("//header//a[contains(normalize-space(.),'Đăng nhập')]");
+
+    public LoginPage(WebDriver driver, String baseUrl) {
+        super(driver, baseUrl);
+    }
 
     public LoginPage open() {
-        open(Config.url("path.login"));
+        driver.get(baseUrl + "/auth/login");
+        visible(USERNAME);
         return this;
     }
 
-    public boolean formDisplayed() { return isDisplayed(PASSWORD) && isPresent(SUBMIT); }
-
-    public LoginPage submit(String user, String pass) {
-        if (user != null) type(USERNAME, user);
-        if (pass != null) type(PASSWORD, pass);
+    public LoginPage login(String usernameOrEmail, String password) {
+        type(USERNAME, usernameOrEmail);
+        type(PASSWORD, password);
         click(SUBMIT);
         return this;
     }
 
-    public boolean errorShown() { return isPresent(ERROR); }
-    public boolean loggedIn()   { return isPresent(LOGOUT); }
+    public LoginPage loginAndWait(String usernameOrEmail, String password, String urlFragment) {
+        login(usernameOrEmail, password);
+        waitUrlContains(urlFragment);
+        return this;
+    }
+
+    public String successMessage() {
+        return text(SUCCESS);
+    }
+
+    public String errorMessage() {
+        return text(ERROR);
+    }
+
+    public String fieldError(String fieldId) {
+        return text(By.xpath("//*[@id='" + fieldId + "']/following-sibling::*[1][self::p]"));
+    }
+
+    public boolean navLoginVisible() {
+        return isPresent(NAV_LOGIN);
+    }
 }
