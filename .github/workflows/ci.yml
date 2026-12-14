@@ -53,6 +53,7 @@ jobs:
         image: mcr.microsoft.com/mssql/server:2022-latest
         env:
           ACCEPT_EULA: "Y"
+          MSSQL_PID: "Developer"
           MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
         ports:
           - 1433:1433
@@ -81,13 +82,19 @@ jobs:
 
       - name: Wait for SQL Server
         run: |
-          for i in $(seq 1 30); do
-            sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -Q "SELECT 1" && break
+          for i in $(seq 1 60); do
+            if sqlcmd -S 127.0.0.1,1433 -U sa -P "$SA_PASSWORD" -C -l 5 -Q "SELECT 1" >/dev/null 2>&1; then
+              echo "SQL Server is ready"
+              exit 0
+            fi
             sleep 5
           done
+          echo "SQL Server did not become ready"
+          docker ps -a
+          exit 1
 
       - name: Init database
-        run: sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -i DB/project_gundam.sql
+        run: sqlcmd -S 127.0.0.1,1433 -U sa -P "$SA_PASSWORD" -C -l 10 -i DB/project_gundam.sql
 
       - name: Start application
         run: |
