@@ -80,6 +80,14 @@ jobs:
           sudo ACCEPT_EULA=Y apt-get install -y mssql-tools18 unixodbc-dev
           echo "/opt/mssql-tools18/bin" >> $GITHUB_PATH
 
+      - name: Check database secret
+        run: |
+          if [ -z "$SA_PASSWORD" ]; then
+            echo "SA_PASSWORD is empty"
+            exit 1
+          fi
+          echo "SA_PASSWORD length: ${#SA_PASSWORD}"
+
       - name: Wait for SQL Server
         run: |
           for i in $(seq 1 60); do
@@ -112,6 +120,15 @@ jobs:
             mvn -B test -Ddb.password="$SA_PASSWORD"
           else
             mvn -B test -Dgroups="$TEST_GROUP" -Ddb.password="$SA_PASSWORD"
+          fi
+
+      - name: Show SQL Server logs
+        if: failure()
+        run: |
+          cid=$(docker ps -aq --filter "ancestor=mcr.microsoft.com/mssql/server:2022-latest" | head -1)
+          echo "Container: $cid"
+          if [ -n "$cid" ]; then
+            docker logs "$cid" 2>&1 | tail -100
           fi
 
       - name: Upload Selenium report
